@@ -1,0 +1,27 @@
+[package]
+name = "beatcraft-audiolib"
+version = "0.2.0"
+edition = "2024"
+license = "LGPL-3"
+
+[features]
+default = ["link_open_al"]
+tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:tracing-appender"]
+spectrogram = ["dep:rustfft", "dep:glow", "dep:bytemuck"]
+link_open_al = []
+
+[dependencies]
+parking_lot = "0.13"
+symphonia = "0.6"
+thiserror = "2"
+
+rustfft = { version = "6.4.1", optional = true }
+glow = { version = "0.17.0", optional = true }
+bytemuck = { version = "1", features = ["derive"], optional = true }
+
+tracing = { version = "0.1", optional = true }
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+tracing-appender = { version = "0.2", optional = true }
+
+[build-dependencies]
+bindgen = "0.72.1"

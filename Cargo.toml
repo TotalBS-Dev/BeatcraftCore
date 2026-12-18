@@ -1,0 +1,6 @@
+[workspace]
+members = [
+    "beatcraft_renderlib",
+    "beatcraft_audiolib"
+]
+resolver = "3"

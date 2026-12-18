@@ -1,0 +1,29 @@
+[package]
+name = "beatcraft-renderlib"
+version = "0.1.0"
+edition = "2024"
+license = "LPGL-3"
+
+[features]
+default = ["tracing", "renaming"]
+tracing = ["dep:tracing"]
+renaming = []
+
+[dependencies]
+glam = { version = "0.34", features = ["bytemuck"] }
+bytemuck = { version = "1", features = ["derive"] }
+bitfield-struct = { version = "0.13" }
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+indexmap = { version = "2", features = ["serde"] }
+tracing = { version = "0.1", optional = true }
+serde_json = { version = "1", features = ["preserve_order"] }
+ahash = "0.8"
+hashbrown = "0.17"
+
+#bs-mapping-data = { path = "../../BsDataUtils/bs_mapping_data" }
+bs-mapping-data = { git = "https://github.com/TotalBS-Dev/BsDataUtils" }
+
+
+[dev-dependencies]
+anyhow = "1"
