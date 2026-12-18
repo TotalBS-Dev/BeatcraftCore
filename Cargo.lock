@@ -120,7 +120,7 @@ dependencies = [
 [[package]]
 name = "bs-mapping-data"
 version = "0.1.0"
-source = "git+https://github.com/TotalBS-Dev/BsDataUtils#48a124855276183769c85445968688b3f71bbe5f"
+source = "git+https://github.com/TotalBS-Dev/BsDataUtils#f492acff5be830ac7ff2d606bbac2200e552fcc5"
 dependencies = [
  "ahash",
  "bitflags",
