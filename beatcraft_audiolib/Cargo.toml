@@ -2,7 +2,7 @@
 name = "beatcraft-audiolib"
 version = "0.2.0"
 edition = "2024"
-license = "LGPL-3"
+license = "LGPL-3.0-or-later"
 
 [features]
 default = ["link_open_al"]
