@@ -2,10 +2,15 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Where OpenAL comes from, in priority order:
-///   OPENAL_INCLUDE_DIR / OPENAL_LIB_DIR   (separate header and library dirs)
-///   OPENAL_DIR                            (old-style folder: libs inside it, headers in include/)
-///   <crate>/../lib                        (the old default)
+/// Headers (the same for every target), in priority order:
+///   OPENAL_INCLUDE_DIR, then OPENAL_DIR/include, then <crate>/../lib/include
+///
+/// The library to link against:
+///   native build:   OPENAL_LIB_DIR, then OPENAL_DIR, then <crate>/../lib
+///   cross build:    OPENAL_LIB_DIR_<TARGET> (e.g. OPENAL_LIB_DIR_X86_64_PC_WINDOWS_MSVC),
+///                   then <lib folder>/<target triple>/
+///                   OPENAL_LIB_DIR is deliberately ignored here, since it would
+///                   normally hold the host's library and link the wrong architecture.
 fn main() {
     println!("cargo:rerun-if-changed=wrapper.h");
     for var in ["OPENAL_DIR", "OPENAL_INCLUDE_DIR", "OPENAL_LIB_DIR"] {
@@ -18,9 +23,22 @@ fn main() {
     let local = env::var_os("OPENAL_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../lib"));
-    let lib_dir = env::var_os("OPENAL_LIB_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| local.clone());
+    let target = env::var("TARGET").unwrap();
+    let cross = target != env::var("HOST").unwrap();
+    let target_var = format!("OPENAL_LIB_DIR_{}", target.replace(['-', '.'], "_").to_uppercase());
+    println!("cargo:rerun-if-env-changed={target_var}");
+    let lib_dir = if cross {
+        env::var_os(&target_var).map(PathBuf::from).or_else(|| {
+            let per_target = local.join(&target);
+            per_target.is_dir().then_some(per_target)
+        })
+    } else {
+        Some(
+            env::var_os("OPENAL_LIB_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| local.clone()),
+        )
+    };
     let include = env::var_os("OPENAL_INCLUDE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| local.join("include"));
@@ -28,6 +46,13 @@ fn main() {
     println!("cargo:rerun-if-changed={}", local.display());
 
     if link {
+        let Some(lib_dir) = lib_dir else {
+            panic!(
+                "cross-compiling to {target}: set {target_var} to a folder containing the \
+                 OpenAL library built for that target (or put it in {}/{target}/)",
+                local.display()
+            );
+        };
         link_openal(&lib_dir, &out_path);
     }
 
