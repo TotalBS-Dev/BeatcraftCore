@@ -34,7 +34,7 @@ impl<'s> VertexIdRef<'s> {
     pub fn as_id_ref(self) -> Self {
         self
     }
-    
+
     pub fn to_id(self) -> VertexId {
         match self {
             Self::Index(i) => VertexId::Index(i),
@@ -109,7 +109,7 @@ impl<'s> UvIdRef<'s> {
     pub fn as_id_ref(self) -> Self {
         self
     }
-    
+
     pub fn to_id(self) -> UvId {
         match self {
             Self::Index(i) => UvId::Index(i),
@@ -183,7 +183,7 @@ impl<'s> NormalIdRef<'s> {
     pub fn as_id_ref(self) -> Self {
         self
     }
-    
+
     pub fn to_id(self) -> NormalId {
         match self {
             Self::Index(i) => NormalId::Index(i),
@@ -1163,7 +1163,8 @@ mod data_tests {
 
     #[test]
     fn test_deserialize() -> anyhow::Result<()> {
-        let _setup: Value = serde_json::from_str(include_str!("../../local/old/test_mesh.json"))?;
+        let test_mesh = r#"{"mesh_format":1,"type":"environment","credits":["Beatcraft","Westbot"],"parts":{"pyramid":{"vertices":[[-17.700596,28.231575,-14.543207],[30.21221,9.23326,-1.9934044],[17.28521,9.8936615,25.153717],[-13.4603405,6.676776,27.809048]],"named_vertices":{"v0":[0.0,0.0,10.0],"v1":[10.0,0.0,10.0],"v2":[0.0,0.0,0.0],"v4":[5.0,-5.0,5.0],"v3":[10.0,0.0,0.0]},"uvs":[[0.01,0.01],[0.01,0.49],[0.49,0.01]],"named_uvs":{"test_uv1":[0.0,0.0],"test_uv2":[1.0,1.0],"test_uv3":[0.0,1.0]},"named_normals":{"up":[0.0,1.0,0.0]},"compute_normals":{"xp":["v4","v3","v1"],"zp":["v1","v0","v4"],"xn":["v0","v2","v4"],"zn":["v2","v3","v4"],"norm1":[1,0,2],"norm2":[3,2,0]},"triangles":[{"normal":"up"},["v0",["v1",1],["v2",2]],["v3",["v2",1],["v1",2]],{"normal":"norm2"},[3,[2,1],[0,2]],{"normal":"norm1"},[1,[0,1],[2,2]],{"normal":"xn"},["v2",["v4",1],["v0",2]],{"normal":"zp"},["v4",["v1",1],["v0",2]],{"normal":"xp"},["v1",["v4",1],["v3",2]],{"normal":"zn"},["v3",["v4",1],["v2",2]]]},"part1":{"vertices":[[-1.0,-1.0,-1.0],[1.0,-1.0,1.0],[1.0,-1.0,-1.0],[-1.0,-1.0,1.0],[-1.0,1.0,-1.0],[-1.0,1.0,1.0],[1.0,1.0,1.0],[1.0,1.0,-1.0]],"named_vertices":{"v0":[0.0,0.0,10.0],"v1":[10.0,0.0,10.0],"v2":[0.0,0.0,0.0]},"uvs":[[0.01,0.01],[0.01,0.49],[0.49,0.01]],"named_normals":{"up":[0.0,1.0,0.0]},"triangles":[{"normal":"up"},["v2","v0","v1"],{"normal":0},[6,1,7],[2,7,1],[7,2,4],[0,4,2],[4,0,5],[3,5,0],[3,2,1],[2,3,0],[1,6,3],[5,3,6],[7,5,6],[5,7,4]]},"potato":{"vertices":[[3.0,3.0,-3.0],[-3.0,3.0,-3.0],[-3.0,3.0,3.0],[3.0,3.0,3.0],[-3.0,-3.0,3.0],[-3.0,-3.0,-3.0],[3.0,-3.0,-3.0],[3.0,-3.0,3.0]],"triangles":[{},[7,2,4],[2,7,3],[6,3,7],[3,6,0],[5,0,6],[0,5,1],[4,1,5],[1,4,2],[1,3,0],[3,1,2],[4,6,7],[6,4,5]]}},"mesh":[{"part":"pyramid","position":[-0.2626783,27.3,19.378094],"rotation":[0.5891447,0.0,0.0,0.80802757]},{"part":"pyramid","position":[-16.513256,1.0288339,1.2116001],"rotation":[0.0,0.0,0.5076889,0.8615405]},{"part":"pyramid","position":[11.802921,7.007907,6.620357],"rotation":[0.0,0.0,-0.4417066,0.8971596]},{"part":"pyramid","position":[-4.5344915,18.1,-0.4055302],"rotation":[-0.28401536,0.0,0.0,0.95881975]},{"part":"part1"},{"part":"potato","position":[2.5,0.2,-21.8]}],"textures":{"1":"beatcraft:textures/block/black_mirror.png","2":"beatcraft:textures/gameplay_objects/arrow.png"},"data":{"default":{"material":0,"texture":1,"color":0}},"cull":true,"bloom_pass":false,"mirror_pass":false,"solid_pass":false}"#;
+        let _setup: Value = serde_json::from_str(test_mesh)?;
 
         let data = serde_json::to_string(&_setup)?;
 
