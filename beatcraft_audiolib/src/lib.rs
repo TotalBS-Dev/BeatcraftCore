@@ -15,7 +15,7 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
 #[cfg(feature = "spectrogram")]
-use glow::{self, HasContext};
+// spectrogram produces CPU-side column data; rendering/upload is handled by the caller.
 #[cfg(feature = "spectrogram")]
 use rustfft::{FftPlanner, num_complex::Complex};
 
@@ -216,8 +216,7 @@ type AudioTask = Box<dyn FnMut() -> TaskAction + Send>;
 
 const FULL_BUFFER_COUNT: usize = 4;
 const FULL_CHUNK_SAMPLES: usize = 8192;
-#[cfg(feature = "spectrogram")]
-const SPECTROGRAM_UPLOAD_BATCH: usize = 128;
+
 
 #[cfg(feature = "tracing")]
 const DB_AUDIO: &str = "audio";
@@ -251,8 +250,6 @@ pub struct AudioSystem<Al: AlInterface> {
     pub context: *mut al::ALCcontext,
     pub thread_commands: mpsc::Sender<AudioThreadCommand>,
     pub audio_refs: Vec<Arc<Audio<Al>>>,
-    #[cfg(feature = "spectrogram")]
-    gl: Arc<glow::Context>,
     do_resource_cleanup: bool,
 }
 
@@ -282,7 +279,7 @@ struct SpectrogramState {
 
 impl<Al: AlInterface> AudioSystem<Al> {
     #[cfg(feature = "link_open_al")]
-    pub fn new(#[cfg(feature = "spectrogram")] gl: Arc<glow::Context>) -> Result<Self, AudioError> {
+    pub fn new() -> Result<Self, AudioError> {
         unsafe {
             let device = al::alcOpenDevice(ptr::null());
             if device.is_null() {
@@ -318,12 +315,7 @@ impl<Al: AlInterface> AudioSystem<Al> {
                 let _ = name;
             }
 
-            let mut s = Self::from_existing(
-                device,
-                context,
-                #[cfg(feature = "spectrogram")]
-                gl,
-            );
+            let mut s = Self::from_existing(device, context);
             s.do_resource_cleanup = true;
             #[cfg(feature = "tracing")]
             tracing::debug!(target: DB_AUDIO, "Initialized audio system");
@@ -334,7 +326,6 @@ impl<Al: AlInterface> AudioSystem<Al> {
     pub fn from_existing(
         device: *mut al::ALCdevice,
         context: *mut al::ALCcontext,
-        #[cfg(feature = "spectrogram")] gl: Arc<glow::Context>,
     ) -> Self {
         let (sx, rx) = mpsc::channel();
         let at = AudioThread::new(rx);
@@ -345,8 +336,6 @@ impl<Al: AlInterface> AudioSystem<Al> {
             context,
             thread_commands: sx,
             audio_refs: Vec::new(),
-            #[cfg(feature = "spectrogram")]
-            gl,
             do_resource_cleanup: false,
         }
     }
@@ -518,11 +507,12 @@ struct AudioSource {
 }
 
 #[cfg(feature = "spectrogram")]
-#[derive(Debug)]
-struct SpectrogramGlCache {
-    tex: glow::NativeTexture,
-    uploaded_columns: usize,
-    capacity_columns: usize,
+#[derive(Debug, Clone, Default)]
+pub struct SpectrogramDataSnapshot {
+    pub columns: usize,
+    pub freq_bins: usize,
+    pub data: Vec<f32>,
+    pub finished: bool,
 }
 
 #[derive(Debug)]
@@ -547,11 +537,7 @@ pub struct Audio<Al: AlInterface> {
     spectrogram_hop: usize,
     #[cfg(feature = "spectrogram")]
     spectrogram_finished: Arc<RwLock<bool>>,
-    #[cfg(feature = "spectrogram")]
-    spectrogram_gl_cache: RwLock<Option<SpectrogramGlCache>>,
 
-    #[cfg(feature = "spectrogram")]
-    gl: Arc<glow::Context>,
     _phantom_data: PhantomData<Al>,
 }
 
@@ -667,10 +653,6 @@ impl<Al: AlInterface> Audio<Al> {
             spectrogram_hop,
             #[cfg(feature = "spectrogram")]
             spectrogram_finished,
-            #[cfg(feature = "spectrogram")]
-            spectrogram_gl_cache: RwLock::default(),
-            #[cfg(feature = "spectrogram")]
-            gl: Arc::clone(&audio_sys.gl),
             _phantom_data: PhantomData,
         });
 
@@ -1148,25 +1130,50 @@ impl<Al: AlInterface> Audio<Al> {
     }
 
     #[cfg(feature = "spectrogram")]
-    pub fn spectrogram_uploaded_columns(&self) -> usize {
-        self.spectrogram_gl_cache
-            .read()
-            .as_ref()
-            .map(|c| c.uploaded_columns)
-            .unwrap_or(0)
+    pub fn spectrogram_columns_done(&self) -> usize {
+        *self.spectrogram_columns_done.read()
     }
 
     #[cfg(feature = "spectrogram")]
-    pub fn spectrogram_synced_coverage(&self) -> f32 {
-        let Some(total_frames) = *self.sample_count.read() else {
-            return 1.0;
-        };
-        if total_frames == 0 || self.spectrogram_hop == 0 {
-            return 1.0;
+    pub fn spectrogram_freq_bins(&self) -> usize {
+        self.spectrogram_freq_bins
+    }
+
+    #[cfg(feature = "spectrogram")]
+    pub fn spectrogram_hop(&self) -> usize {
+        self.spectrogram_hop
+    }
+
+    #[cfg(feature = "spectrogram")]
+    pub fn spectrogram_finished(&self) -> bool {
+        *self.spectrogram_finished.read()
+    }
+
+    /// Returns a snapshot of spectrogram data (CPU-side). The caller owns uploading/rendering.
+    /// `data` is column-major by contiguous columns: column c is `data[c*freq_bins .. (c+1)*freq_bins]`.
+    #[cfg(feature = "spectrogram")]
+    pub fn spectrogram_snapshot(&self) -> SpectrogramDataSnapshot {
+        let freq_bins = self.spectrogram_freq_bins;
+        let columns = *self.spectrogram_columns_done.read();
+        let data = self.spectrogram_tex_data.read();
+        let len = columns.saturating_mul(freq_bins).min(data.len());
+        SpectrogramDataSnapshot {
+            columns,
+            freq_bins,
+            data: data[..len].to_vec(),
+            finished: *self.spectrogram_finished.read(),
         }
-        let total_columns_full = (total_frames / self.spectrogram_hop).max(1);
-        let uploaded = self.spectrogram_uploaded_columns();
-        (uploaded as f32 / total_columns_full as f32).min(1.0)
+    }
+
+    /// Calls `f` with the current spectrogram data slice without cloning when possible.
+    /// `data` is column-major by contiguous columns.
+    #[cfg(feature = "spectrogram")]
+    pub fn with_spectrogram_data<R>(&self, f: impl FnOnce(usize, usize, &[f32], bool) -> R) -> R {
+        let freq_bins = self.spectrogram_freq_bins;
+        let columns = *self.spectrogram_columns_done.read();
+        let data = self.spectrogram_tex_data.read();
+        let len = columns.saturating_mul(freq_bins).min(data.len());
+        f(columns, freq_bins, &data[..len], *self.spectrogram_finished.read())
     }
 
     #[cfg(feature = "spectrogram")]
@@ -1181,118 +1188,6 @@ impl<Al: AlInterface> Audio<Al> {
         let columns_done = *self.spectrogram_columns_done.read();
         (columns_done as f32 / total_columns_full as f32).min(1.0)
     }
-
-    #[cfg(feature = "spectrogram")]
-    pub fn get_spectrogram_tex(&self, gl: &glow::Context) -> Option<glow::NativeTexture> {
-        let freq_bins = self.spectrogram_freq_bins;
-        let columns_done = *self.spectrogram_columns_done.read();
-        if columns_done == 0 {
-            return None;
-        }
-
-        let finished = *self.spectrogram_finished.read();
-        let max_tex_size = unsafe { gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE) as usize };
-        let target_columns = columns_done.min(max_tex_size);
-
-        let mut cache = self.spectrogram_gl_cache.write();
-
-        let pending = match &*cache {
-            None => true,
-            Some(c) => {
-                let new_since_upload = target_columns.saturating_sub(c.uploaded_columns);
-                new_since_upload >= SPECTROGRAM_UPLOAD_BATCH || (finished && new_since_upload > 0)
-            }
-        };
-        if !pending {
-            return cache.as_ref().map(|c| c.tex);
-        }
-
-        let need_grow = match &*cache {
-            None => true,
-            Some(c) => target_columns > c.capacity_columns,
-        };
-
-        if need_grow {
-            let capacity_columns = target_columns;
-            unsafe {
-                if let Some(old) = cache.take() {
-                    gl.delete_texture(old.tex);
-                }
-                let tex = gl
-                    .create_texture()
-                    .expect("failed to create spectrogram texture");
-                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_WRAP_S,
-                    glow::CLAMP_TO_BORDER as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_WRAP_T,
-                    glow::CLAMP_TO_BORDER as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_MIN_FILTER,
-                    glow::NEAREST as i32,
-                );
-                gl.tex_parameter_i32(
-                    glow::TEXTURE_2D,
-                    glow::TEXTURE_MAG_FILTER,
-                    glow::NEAREST as i32,
-                );
-                gl.tex_image_2d(
-                    glow::TEXTURE_2D,
-                    0,
-                    glow::R32F as i32,
-                    freq_bins as i32,
-                    capacity_columns as i32,
-                    0,
-                    glow::RED,
-                    glow::FLOAT,
-                    glow::PixelUnpackData::Slice(None),
-                );
-                gl.bind_texture(glow::TEXTURE_2D, None);
-                *cache = Some(SpectrogramGlCache {
-                    tex,
-                    uploaded_columns: 0,
-                    capacity_columns,
-                });
-            }
-        }
-
-        let cache_ref = cache.as_mut().expect("cache just ensured Some");
-        let upload_target = target_columns.min(cache_ref.capacity_columns);
-
-        if cache_ref.uploaded_columns < upload_target {
-            let tex_data = self.spectrogram_tex_data.read();
-            let start = cache_ref.uploaded_columns;
-            let available_cols = tex_data.len() / freq_bins;
-            let end = upload_target.min(available_cols);
-            if end > start {
-                let slice: &[f32] = &tex_data[start * freq_bins..end * freq_bins];
-                unsafe {
-                    gl.bind_texture(glow::TEXTURE_2D, Some(cache_ref.tex));
-                    gl.tex_sub_image_2d(
-                        glow::TEXTURE_2D,
-                        0,
-                        0,
-                        start as i32,
-                        freq_bins as i32,
-                        (end - start) as i32,
-                        glow::RED,
-                        glow::FLOAT,
-                        glow::PixelUnpackData::Slice(Some(bytemuck::cast_slice(slice))),
-                    );
-                    gl.bind_texture(glow::TEXTURE_2D, None);
-                }
-                cache_ref.uploaded_columns = end;
-            }
-        }
-
-        Some(cache_ref.tex)
-    }
 }
 
 impl<Al: AlInterface> Drop for Audio<Al> {
@@ -1302,14 +1197,7 @@ impl<Al: AlInterface> Drop for Audio<Al> {
         if thread::panicking() {
             return;
         }
-        #[cfg(feature = "spectrogram")]
-        {
-            if let Some(cache) = self.spectrogram_gl_cache.write().take() {
-                unsafe {
-                    self.gl.delete_texture(cache.tex);
-                }
-            }
-        }
+
 
         unsafe {
             Al::source_stop(self.src_handle);
