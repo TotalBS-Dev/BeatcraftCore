@@ -6,3 +6,4 @@ pub mod byte_hash_map;
 #[cfg(feature = "renaming")]
 #[cfg(test)]
 pub mod rename_tests;
+pub mod shader_processor;

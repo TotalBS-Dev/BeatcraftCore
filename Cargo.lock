@@ -70,6 +70,7 @@ dependencies = [
  "glam",
  "hashbrown",
  "indexmap",
+ "regex",
  "serde",
  "serde_json",
  "thiserror",
