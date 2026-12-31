@@ -161,10 +161,10 @@ impl<T> NamedSet<T> {
     pub fn swap_remove(&mut self, name: &str) -> Option<Named<T>> {
         let index = self.names.remove(name)?;
         let item = self.data.swap_remove(index);
-        if let Some(moved) = self.data.get(index) {
-            if let Some(i) = self.names.get_mut(&moved.name) {
-                *i = index;
-            }
+        if let Some(moved) = self.data.get(index)
+            && let Some(i) = self.names.get_mut(&moved.name)
+        {
+            *i = index;
         }
         Some(item)
     }

@@ -6,17 +6,17 @@ use hashbrown::{hash_table::Entry, HashTable};
 use crate::mesh::{ComputeNormalData, ComputeVertexData};
 
 pub(crate) trait ByteHash: Clone + PartialEq {
-    fn hash(&self, hasher: &mut impl Hasher) -> ();
+    fn hash(&self, hasher: &mut impl Hasher);
 }
 
 impl ByteHash for f32 {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         self.to_bits().hash(hasher)
     }
 }
 
 impl<T: ByteHash> ByteHash for Option<T> {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         match self {
             None => 0.hash(hasher),
             Some(t) => {
@@ -28,14 +28,14 @@ impl<T: ByteHash> ByteHash for Option<T> {
 }
 
 impl ByteHash for Vec2 {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         self.x.hash(hasher);
         self.y.hash(hasher);
     }
 }
 
 impl ByteHash for Vec3 {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         self.x.hash(hasher);
         self.y.hash(hasher);
         self.z.hash(hasher);
@@ -43,7 +43,7 @@ impl ByteHash for Vec3 {
 }
 
 impl ByteHash for ComputeVertexData {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         self.points.hash(hasher);
         self.function.hash(hasher);
         self.delta.hash(hasher);
@@ -54,7 +54,7 @@ impl ByteHash for ComputeVertexData {
 }
 
 impl ByteHash for ComputeNormalData {
-    fn hash(&self, hasher: &mut impl Hasher) -> () {
+    fn hash(&self, hasher: &mut impl Hasher) {
         self.points.hash(hasher);
     }
 }

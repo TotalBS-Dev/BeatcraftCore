@@ -347,29 +347,24 @@ impl From<PartData> for Part {
                 indexed: value.vertices,
                 named: value.named_vertices
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
                 compute: value.compute_vertices
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             },
             uvs: UVs {
                 indexed: value.uvs,
                 named: value.named_uvs
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             },
             normals: Normals {
                 indexed: value.normals,
                 named: value.named_normals
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
                 compute: value.compute_normals
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             },
             triangles: value.triangles.into(),
@@ -490,7 +485,6 @@ impl From<LightMeshData> for LightMesh {
                 .collect(),
             data: value.data
                 .into_iter()
-                .map(Into::into)
                 .collect(),
             cull: value.cull,
             do_bloom: value.bloom_pass,
@@ -537,7 +531,7 @@ impl LightMesh {
 
     fn get_data(&self, id: &str) -> Option<&MaterialData> {
         self.data.iter().find_map(|d| {
-            (d.name == id).then(|| &d.data)
+            (d.name == id).then_some(&d.data)
         })
     }
 
@@ -551,7 +545,7 @@ impl LightMesh {
         let id = id.as_ref().map(AsRef::as_ref);
         self.get_data(id.unwrap_or("default"))
     }
-    
+
     pub fn part_names(&self) -> impl Iterator<Item = &str> {
         self.parts.keys()
     }
@@ -728,7 +722,7 @@ impl Part {
             VertexIdRef::Index(i) => self.vertices.indexed
                 .get(i)
                 .copied()
-                .ok_or_else(|| ResolveError::InvalidIndex(i, self.vertices.indexed.len())),
+                .ok_or(ResolveError::InvalidIndex(i, self.vertices.indexed.len())),
             VertexIdRef::Named(n) => {
                 if let Some(v) = self.vertices.named.get(n) {
                     Ok(*v)
@@ -1209,6 +1203,7 @@ impl Part {
     /// Safety:
     /// The previously listed collections must not be modified
     /// for the lifetime of the returned Vec
+    #[allow(clippy::mut_from_ref)]
     unsafe fn get_detached_vertex_refs<'l>(
         &mut self,
         _lifeline: &'l (),
@@ -1252,6 +1247,7 @@ impl Part {
     /// Safety:
     /// `self.triangles` must not move in any way for the lifetime
     /// of the returned Vec.
+    #[allow(clippy::mut_from_ref)]
     unsafe fn get_detached_uv_refs<'l>(
         &mut self,
         _lifeline: &'l (),
@@ -1275,6 +1271,7 @@ impl Part {
     /// Safety:
     /// `self.triangles` must not move in any way for the lifetime
     /// of the returned Vec.
+    #[allow(clippy::mut_from_ref)]
     unsafe fn get_detached_normal_refs<'l>(
         &mut self,
         _lifeline: &'l (),
@@ -1598,7 +1595,7 @@ impl Part {
         let sentinel_name = "\0".to_string();
         let sentinel = UvId::Named(sentinel_name.clone());
 
-        let mut ids: Vec<UvIdRef<'_>> = ids.as_ref().iter().map(|id| UvIdRef::from(id)).collect();
+        let mut ids: Vec<UvIdRef<'_>> = ids.as_ref().iter().map(UvIdRef::from).collect();
         ids.sort_by_key(|id| match id {
             UvIdRef::Index(i) => Reverse(Some(*i)),
             UvIdRef::Named(_) => Reverse(None),
@@ -1631,7 +1628,7 @@ impl Part {
         let sentinel_name = "\0".to_string();
         let sentinel = NormalId::Named(sentinel_name.clone());
 
-        let mut ids: Vec<NormalIdRef<'_>> = ids.as_ref().iter().map(|id| NormalIdRef::from(id)).collect();
+        let mut ids: Vec<NormalIdRef<'_>> = ids.as_ref().iter().map(NormalIdRef::from).collect();
         ids.sort_by_key(|id| match id {
             NormalIdRef::Index(i) => Reverse(Some(*i)),
             NormalIdRef::Named(_) => Reverse(None),

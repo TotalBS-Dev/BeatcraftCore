@@ -1225,7 +1225,7 @@ mod data_tests {
             bloom_pass: true,
             mirror_pass: true,
             solid_pass: true,
-            bloomfog_style: BloomfogStyle::default().into(),
+            bloomfog_style: BloomfogStyle::default(),
         };
 
         let json = serde_json::to_string(&value)?;

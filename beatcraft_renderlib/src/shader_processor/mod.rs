@@ -171,34 +171,34 @@ impl Output {
 
 struct WhitespaceSkipIter<'i, 'r, 'h> {
     it: &'i mut Peekable<Matches<'r, 'h>>,
-    source: &'h str,
+    _source: &'h str,
 }
 
 impl<'i, 'r, 'h> WhitespaceSkipIter<'i, 'r, 'h> {
     fn new(it: &'i mut Peekable<Matches<'r, 'h>>, source: &'h str) -> Self {
-        Self { it, source }
+        Self { it, _source: source }
     }
 
-    /// peeks at the next non-whitespace token.
-    /// if whitespace is encountered, the iterator advances and
-    /// writes the whitespace to `whitespace_buffer`
-    ///
-    /// this writes to `whitespace_buffer` instead of output since this is only peeking,
-    /// and you might still want to insert into output before where the whitespace appears.
-    fn peek<'s>(&'s mut self, whitespace_buffer: &mut String) -> Option<&'s Match<'h>> {
-        loop {
-            let is_next_whitespace = {
-                self.it.peek()?.as_str().trim().is_empty()
-            };
-            if !is_next_whitespace {
-                return self.it.peek();
-            } else {
-                let n = self.it.next()?;
-                whitespace_buffer.push_str(n.as_str());
-                continue;
-            }
-        }
-    }
+    // /// peeks at the next non-whitespace token.
+    // /// if whitespace is encountered, the iterator advances and
+    // /// writes the whitespace to `whitespace_buffer`
+    // ///
+    // /// this writes to `whitespace_buffer` instead of output since this is only peeking,
+    // /// and you might still want to insert into output before where the whitespace appears.
+    // fn peek<'s>(&'s mut self, whitespace_buffer: &mut String) -> Option<&'s Match<'h>> {
+    //     loop {
+    //         let is_next_whitespace = {
+    //             self.it.peek()?.as_str().trim().is_empty()
+    //         };
+    //         if !is_next_whitespace {
+    //             return self.it.peek();
+    //         } else {
+    //             let n = self.it.next()?;
+    //             whitespace_buffer.push_str(n.as_str());
+    //             continue;
+    //         }
+    //     }
+    // }
 }
 
 impl<'i, 'r, 'h> Iterator for WhitespaceSkipIter<'i, 'r, 'h> {
@@ -215,25 +215,25 @@ impl<'i, 'r, 'h> Iterator for WhitespaceSkipIter<'i, 'r, 'h> {
 
 trait PeekableTokens<'h> {
     fn next2(&mut self) -> Option<Match<'h>>;
-    fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>>;
+    // fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>>;
 }
 
 impl<'i, 'r, 'h> PeekableTokens<'h> for WhitespaceSkipIter<'i, 'r, 'h> {
     fn next2(&mut self) -> Option<Match<'h>> {
         self.next()
     }
-    fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>> {
-        self.peek(whitespace)
-    }
+//     fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>> {
+//         self.peek(whitespace)
+//     }
 }
 
-impl<'i, 'r, 'h> PeekableTokens<'h> for Peekable<Matches<'r, 'h>> {
+impl<'r, 'h> PeekableTokens<'h> for Peekable<Matches<'r, 'h>> {
     fn next2(&mut self) -> Option<Match<'h>> {
         self.next()
     }
-    fn peek2(&mut self, _whitespace: &mut String) -> Option<&Match<'h>> {
-        self.peek()
-    }
+    // fn peek2(&mut self, _whitespace: &mut String) -> Option<&Match<'h>> {
+    //     self.peek()
+    // }
 }
 
 trait StrPattern<'a> {
@@ -293,6 +293,11 @@ where
     }
 }
 
+impl Default for PreProcessor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl PreProcessor {
 
@@ -424,7 +429,7 @@ impl PreProcessor {
                 "#bc-include" => {
                     let line = Self::take_line(source, &mut tokens, token.end(), &mut out);
                     let path = source[line].trim();
-                    if out.is_writing() { // only look up files if the code is enabled, in case the existence of files it tied to variables
+                    if out.is_writing() { // only look up files if the code is enabled, in case the existence of files is tied to variables
                         let content = file_lookup.read(path).map_err(|e| Self::error(source, token, e))?;
                         out.push(&content);
                     }
@@ -446,7 +451,7 @@ impl PreProcessor {
                     let _rp = Self::tk(source, &mut skipper, val_tk, ")", "')'")?;
 
                     // TODO
-                    println!("#transforms: set={}, binding={}", set, binding);
+                    println!("TODO: #transforms: set={}, binding={}", set, binding);
 
                 }
                 "#sampler" => {
@@ -476,7 +481,7 @@ impl PreProcessor {
                     let name = name.as_str();
 
                     // TODO
-                    println!("#sampler: set={}, tex={}, sampler={}, name={}", set, tex_binding, sampler_binding, name);
+                    println!("TODO: #sampler: set={}, tex={}, sampler={}, name={}", set, tex_binding, sampler_binding, name);
 
                 }
                 _ => match vars.get(tk) {
@@ -495,17 +500,17 @@ impl PreProcessor {
         Ok((tk.as_str().parse().map_err(|e| Self::error(source, tk, e))?, tk))
     }
 
-    /// attempts to parse a float from the next token.
-    fn float_tk<'h>(source: &'h str, tokens: &mut impl PeekableTokens<'h>, previous: Match<'h>) -> Result<(f64, Match<'h>), ProcessError> {
-        let tk = Self::tk(source, tokens, previous, |s: &str| s.starts_with(|c: char| c.is_ascii_digit()), "float")?;
-        Ok((tk.as_str().parse().map_err(|e| Self::error(source, tk, e))?, tk))
-    }
+    // /// attempts to parse a float from the next token.
+    // fn float_tk<'h>(source: &'h str, tokens: &mut impl PeekableTokens<'h>, previous: Match<'h>) -> Result<(f64, Match<'h>), ProcessError> {
+    //     let tk = Self::tk(source, tokens, previous, |s: &str| s.starts_with(|c: char| c.is_ascii_digit()), "float")?;
+    //     Ok((tk.as_str().parse().map_err(|e| Self::error(source, tk, e))?, tk))
+    // }
 
-    /// attempts to parse a boolean from the next token.
-    fn bool_tk<'h>(source: &'h str, tokens: &mut impl PeekableTokens<'h>, previous: Match<'h>) -> Result<(bool, Match<'h>), ProcessError> {
-        let tk = Self::tk(source, tokens, previous, |s: &str| s == "true" || s == "false", "boolean")?;
-        Ok((tk.as_str().parse().map_err(|e| Self::error(source, tk, e))?, tk))
-    }
+    // /// attempts to parse a boolean from the next token.
+    // fn bool_tk<'h>(source: &'h str, tokens: &mut impl PeekableTokens<'h>, previous: Match<'h>) -> Result<(bool, Match<'h>), ProcessError> {
+    //     let tk = Self::tk(source, tokens, previous, |s: &str| s == "true" || s == "false", "boolean")?;
+    //     Ok((tk.as_str().parse().map_err(|e| Self::error(source, tk, e))?, tk))
+    // }
 
     fn tk<'h>(source: &'h str, tokens: &mut impl PeekableTokens<'h>, previous: Match<'h>, eq: impl StrPattern<'h>, expected: &str) -> Result<Match<'h>, ProcessError> {
         let Some(tok) = tokens.next2() else {
@@ -584,6 +589,9 @@ const B = 9;
 const C = 8;
 #endif
 
+#transforms(set = 0, binding = 0)
+#sampler(set = 0, tex = 1, sampler = 2) texture_atlas;
+layout(set = 0, location = 1) uniform vec4 clipping_plane;
 
 void main() {
     int x = OTHER SOMETHING;
@@ -610,7 +618,7 @@ void hello() {
         let shader = processor.process(
             TEST_SHADER,
             Target::Wgpu,
-            vars.into_iter(),
+            vars.iter(),
             SystemFileLookup::new("./")
         ).unwrap();
 
