@@ -13,7 +13,7 @@ type Result<T> = std::result::Result<T, ProcessError>;
 pub(super) fn condition<'a>(
     regex: &Regex,
     source: &'a str,
-    vars: &HashMap<&'a str, &'a str>,
+    vars: &HashMap<String, String>,
     range: Span,
 ) -> Result<bool> {
     let cx = Evaluator { regex, source, vars };
@@ -24,8 +24,8 @@ pub(super) fn condition<'a>(
 }
 
 #[derive(Clone)]
-struct Token<'a> {
-    text: &'a str,
+struct Token {
+    text: String,
     /// Where to point errors. Expanded tokens point at the use site.
     span: Span,
 }
@@ -165,12 +165,12 @@ impl BinaryOp {
     }
 }
 
-enum Expr<'a> {
+enum Expr {
     Value(Value),
-    Name(Token<'a>),
-    Defined(&'a str),
+    Name(Token),
+    Defined(String),
     /// `[ ... ]`: expanded textually, then parsed.
-    Splice(Vec<Token<'a>>, Span),
+    Splice(Vec<Token>, Span),
     Unary(UnaryOp, Box<Self>, Span),
     Binary(BinaryOp, Box<[Self; 2]>, Span),
 }
@@ -187,7 +187,7 @@ fn is_trivia(text: &str) -> bool {
 struct Evaluator<'c, 'a> {
     regex: &'c Regex,
     source: &'a str,
-    vars: &'c HashMap<&'a str, &'a str>,
+    vars: &'c HashMap<String, String>,
 }
 
 impl<'c, 'a> Evaluator<'c, 'a> {
@@ -195,15 +195,15 @@ impl<'c, 'a> Evaluator<'c, 'a> {
         PreProcessor::error_span(self.source, span, message)
     }
 
-    fn lex(&self, text: &'a str, span: impl Fn(Span) -> Span) -> Vec<Token<'a>> {
+    fn lex(&self, text: &str, span: impl Fn(Span) -> Span) -> Vec<Token> {
         self.regex
             .find_iter(text)
             .filter(|m| !is_trivia(m.as_str()))
-            .map(|m| Token { text: m.as_str(), span: span(m.range()) })
+            .map(|m| Token { text: m.as_str().to_string(), span: span(m.range()) })
             .collect()
     }
 
-    fn parse(&self, tokens: Vec<Token<'a>>, end: Span) -> Result<Expr<'a>> {
+    fn parse(&self, tokens: Vec<Token>, end: Span) -> Result<Expr> {
         let mut parser = Parser { cx: self, tokens: tokens.into_iter().peekable(), end };
         let expr = parser.binary(0)?;
         match parser.tokens.next() {
@@ -215,15 +215,15 @@ impl<'c, 'a> Evaluator<'c, 'a> {
     /// Runs `f` as part of expanding `name`, rejecting recursive definitions.
     fn expanding<T>(
         &self,
-        name: &Token<'a>,
-        active: &mut Vec<&'a str>,
-        f: impl FnOnce(&mut Vec<&'a str>) -> Result<T>,
+        name: &Token,
+        active: &mut Vec<String>,
+        f: impl FnOnce(&mut Vec<String>) -> Result<T>,
     ) -> Result<T> {
         if active.contains(&name.text) {
             let message = format!("`{}` expands to itself", name.text);
             return Err(self.error(name.span.clone(), message));
         }
-        active.push(name.text);
+        active.push(name.text.to_string());
         let result = f(active);
         active.pop();
         result.map_err(|ProcessError::String(m)| {
@@ -233,18 +233,18 @@ impl<'c, 'a> Evaluator<'c, 'a> {
 
     fn expand(
         &self,
-        tokens: Vec<Token<'a>>,
-        active: &mut Vec<&'a str>,
-        out: &mut Vec<Token<'a>>,
+        tokens: Vec<Token>,
+        active: &mut Vec<String>,
+        out: &mut Vec<Token>,
     ) -> Result<()> {
         let mut tokens = tokens.into_iter();
         while let Some(token) = tokens.next() {
             if token.text == "defined" {
                 out.push(token);
                 out.extend(tokens.by_ref().take(3)); // `(NAME)` stays unexpanded
-            } else if let Some(&value) = self.vars.get(token.text) {
+            } else if let Some(value) = self.vars.get(&token.text) {
                 self.expanding(&token, active, |active| {
-                    let inner = self.lex(value, |_| token.span.clone());
+                    let inner = self.lex(&value, |_| token.span.clone());
                     self.expand(inner, active, out)
                 })?;
             } else {
@@ -254,17 +254,17 @@ impl<'c, 'a> Evaluator<'c, 'a> {
         Ok(())
     }
 
-    fn eval(&self, expr: &Expr<'a>, active: &mut Vec<&'a str>) -> Result<Value> {
+    fn eval(&self, expr: &Expr, active: &mut Vec<String>) -> Result<Value> {
         match expr {
             Expr::Value(value) => Ok(*value),
             Expr::Defined(name) => Ok(Value::Bool(self.vars.contains_key(name))),
             Expr::Name(name) => {
-                let Some(&value) = self.vars.get(name.text) else {
+                let Some(value) = self.vars.get(&name.text) else {
                     let message = format!("`{}` is not defined", name.text);
                     return Err(self.error(name.span.clone(), message));
                 };
                 self.expanding(name, active, |active| {
-                    let tokens = self.lex(value, |_| name.span.clone());
+                    let tokens = self.lex(&value, |_| name.span.clone());
                     let expr = self.parse(tokens, name.span.clone())?;
                     self.eval(&expr, active)
                 })
@@ -308,12 +308,12 @@ impl<'c, 'a> Evaluator<'c, 'a> {
 
 struct Parser<'e, 'c, 'a> {
     cx: &'e Evaluator<'c, 'a>,
-    tokens: Peekable<IntoIter<Token<'a>>>,
+    tokens: Peekable<IntoIter<Token>>,
     end: Span,
 }
 
 impl<'a> Parser<'_, '_, 'a> {
-    fn next(&mut self) -> Result<Token<'a>> {
+    fn next(&mut self) -> Result<Token> {
         self.tokens
             .next()
             .ok_or_else(|| self.cx.error(self.end.clone(), "Unexpected end of expression"))
@@ -329,10 +329,10 @@ impl<'a> Parser<'_, '_, 'a> {
         }
     }
 
-    fn binary(&mut self, min_precedence: u8) -> Result<Expr<'a>> {
+    fn binary(&mut self, min_precedence: u8) -> Result<Expr> {
         let mut lhs = self.unary()?;
         while let Some((op, precedence)) =
-            self.tokens.peek().and_then(|t| BinaryOp::from_token(t.text))
+            self.tokens.peek().and_then(|t| BinaryOp::from_token(&t.text))
         {
             if precedence < min_precedence {
                 break;
@@ -344,9 +344,9 @@ impl<'a> Parser<'_, '_, 'a> {
         Ok(lhs)
     }
 
-    fn unary(&mut self) -> Result<Expr<'a>> {
+    fn unary(&mut self) -> Result<Expr> {
         let token = self.next()?;
-        let op = match token.text {
+        let op = match token.text.as_str() {
             "!" => UnaryOp::Not,
             "-" => UnaryOp::Neg,
             "~" => UnaryOp::BitNot,
@@ -355,8 +355,8 @@ impl<'a> Parser<'_, '_, 'a> {
         Ok(Expr::Unary(op, Box::new(self.unary()?), token.span))
     }
 
-    fn primary(&mut self, token: Token<'a>) -> Result<Expr<'a>> {
-        match token.text {
+    fn primary(&mut self, token: Token) -> Result<Expr> {
+        match token.text.as_str() {
             "(" => {
                 let expr = self.binary(0)?;
                 self.expect(")")?;
@@ -368,11 +368,11 @@ impl<'a> Parser<'_, '_, 'a> {
             "defined" => {
                 self.expect("(")?;
                 let name = self.next()?;
-                if !is_name(name.text) {
+                if !is_name(&name.text) {
                     return Err(self.cx.error(name.span, "Expected a name"));
                 }
                 self.expect(")")?;
-                Ok(Expr::Defined(name.text))
+                Ok(Expr::Defined(name.text.to_string()))
             }
             text if text.starts_with(|c: char| c.is_ascii_digit()) => Value::number(text)
                 .map(Expr::Value)
@@ -382,12 +382,12 @@ impl<'a> Parser<'_, '_, 'a> {
         }
     }
 
-    fn splice(&mut self, open: Span) -> Result<Expr<'a>> {
+    fn splice(&mut self, open: Span) -> Result<Expr> {
         let mut inner = Vec::new();
         let mut depth = 0;
         loop {
             let token = self.next()?;
-            match token.text {
+            match token.text.as_str() {
                 "]" if depth == 0 => {
                     return Ok(Expr::Splice(inner, open.start..token.span.end));
                 }

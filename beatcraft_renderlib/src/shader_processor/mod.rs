@@ -44,6 +44,10 @@ impl Target {
             Self::Minecraft(_) => "gl_VertexID"
         }
     }
+
+    fn layout_by_name(&self) -> bool {
+        matches!(self, Self::Minecraft(MinecraftVersion::Legacy | MinecraftVersion::Ubo))
+    }
 }
 
 pub struct PreProcessor {
@@ -58,19 +62,10 @@ pub enum ProcessError {
 
 const TAB: &str = "    ";
 
-/// Returns the lines touched by `start..end` (byte offsets), each followed by
-/// a line of `^` under the selected part.
-///
-/// Tabs are expanded so the carets line up. Each `char` counts as one column,
-/// so wide characters (CJK, emoji) will be misaligned.
-///
-/// # Panics
-/// If `start > end`, or either is out of bounds or inside a `char`.
 fn underline(text: &str, start: usize, end: usize) -> String {
     let selected = &text[start..end];
 
     let first = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    // A trailing newline in the selection shouldn't pull in the following line.
     let search_from = if selected.ends_with('\n') { end - 1 } else { end };
     let last = text[search_from..]
         .find('\n')
@@ -89,7 +84,6 @@ fn underline(text: &str, start: usize, end: usize) -> String {
 
         let mut carets = width(&line[from..to]);
         if single_line {
-            // Still point at something for an empty (or newline-only) range.
             carets = carets.max(1);
         }
 
@@ -136,7 +130,7 @@ impl Output {
             }
         }
     }
-    /// Whether an `#elif` here could still be taken, so its condition matters.
+
     fn is_pending(&self, depth: usize) -> bool {
         self.skip_depth == Some(depth) && !self.stack[depth - 1].0
     }
@@ -222,9 +216,9 @@ impl<'i, 'r, 'h> PeekableTokens<'h> for WhitespaceSkipIter<'i, 'r, 'h> {
     fn next2(&mut self) -> Option<Match<'h>> {
         self.next()
     }
-//     fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>> {
-//         self.peek(whitespace)
-//     }
+    // fn peek2(&mut self, whitespace: &mut String) -> Option<&Match<'h>> {
+    //     self.peek(whitespace)
+    // }
 }
 
 impl<'r, 'h> PeekableTokens<'h> for Peekable<Matches<'r, 'h>> {
@@ -303,7 +297,7 @@ impl PreProcessor {
 
     pub fn new() -> Self {
         Self {
-            token_regex: RegexBuilder::new(r"(\\\r?\n|//[^\n]*|/\*(\*[^/]|[^*])*\*/|#[\w\-]+|\d+\.\d+|0x[0-9a-fA-F]+|0b[0-1]+|0o[0-7]+|\w+|>=|<=|==|!=|\|\||&&|\+=|-=|\*=|/=|>>|<<|\|=|&=|.)")
+            token_regex: RegexBuilder::new(r"(\\\r?\n|//[^\n]*|/\*(\*[^/]|[^*])*\*/|\$[^\(\n]+\([^\)]*\)|#[\w\-]+|\d+\.\d+|0x[0-9a-fA-F]+|0b[0-1]+|0o[0-7]+|\w+|>=|<=|==|!=|\|\||&&|\+=|-=|\*=|/=|>>|<<|\|=|&=|.)")
                 .dot_matches_new_line(true)
                 .build()
                 .unwrap()
@@ -312,13 +306,14 @@ impl PreProcessor {
 
     /// Processes all of:
     /// #if, #ifdef, #ifndef
-    /// #elif
+    /// #elif, #elifdef, #elifndef
     /// #else
     /// #endif
     /// #bc-include <file>
     /// #define NAME value
     /// #transforms(set = N, binding = N); - for view/proj
     /// #sampler(set = N, tex_binding = N, sampler_binding = N) name;
+    /// $layout(...) - for easily allowing name-only layout bindings or explicit bindings
     ///
     /// removes syntax that older versions can't handle (set/binding on ins/outs)
     ///
@@ -331,7 +326,7 @@ impl PreProcessor {
         K: 'a + AsRef<str> + ?Sized,
         V: 'a + AsRef<str> + ?Sized,
     {
-        let mut vars: HashMap<&str, &str> = vars.map(|(k, v)| (k.as_ref(), v.as_ref())).collect();
+        let mut vars: HashMap<String, String> = vars.map(|(k, v)| (k.as_ref().to_string(), v.as_ref().to_string())).collect();
 
         let pre_def = [
             ("VERTEX_ID", target.vertex_id_name()),
@@ -343,7 +338,7 @@ impl PreProcessor {
         ];
 
         for (k, v) in pre_def.iter() {
-            vars.insert(*k, v);
+            vars.insert(k.to_string(), v.to_string());
         }
 
         let mut tokens = self.token_regex.find_iter(source).peekable();
@@ -364,7 +359,7 @@ impl PreProcessor {
                     let name_token = skipper.next().ok_or_else(|| Self::error(source, token, "Expected name after #define"))?;
                     let line = Self::take_line(source, &mut tokens, name_token.end(), &mut out);
                     if out.is_writing() {
-                        vars.insert(name_token.as_str(), source[line].trim());
+                        vars.insert(name_token.as_str().to_string(), source[line].trim().to_string());
                     }
                 }
                 "#undefine" => {
@@ -452,6 +447,26 @@ impl PreProcessor {
 
                     // TODO
                     println!("TODO: #transforms: set={}, binding={}", set, binding);
+                    let output = match target {
+                        Target::Wgpu => {
+                            format!(
+                                "layout(std140, set = {set}, binding = {binding}) uniform DynamicTranbsforms {{ mat4 ModelViewMat; }}; layout(std140, set = {set}, binding = {}) Projection {{ mat4 ProjMat; }};",
+                                binding + 1
+                            )
+                        }
+                        Target::Minecraft(m) => match m {
+                            MinecraftVersion::Legacy => {
+                                "uniform mat4 ModelViewMat; uniform mat4 ProjMat;".to_string()
+                            }
+                            MinecraftVersion::Ubo => {
+                                "#moj_import <minecraft:dynamictransforms.glsl>\n#moj_import <minecraft:projection.glsl>".to_string()
+                            }
+                            MinecraftVersion::Modern => {
+                                "#include <minecraft:dynamictransforms.glsl>\n#include <minecraft:projection.glsl>".to_string()
+                            }
+                        }
+                    };
+                    out.push(&output);
 
                 }
                 "#sampler" => {
@@ -482,7 +497,27 @@ impl PreProcessor {
 
                     // TODO
                     println!("TODO: #sampler: set={}, tex={}, sampler={}, name={}", set, tex_binding, sampler_binding, name);
-
+                    let output = match target {
+                        Target::Wgpu => {
+                            vars.insert(name.to_string(), format!("sampler2D({name}_tex, {name}_sampler)"));
+                            format!(
+                                "layout(set = {set}, binding = {tex_binding}) uniform texture2D {name}_tex; layout(set = {set}, binding = {sampler_binding}) uniform sampler {name}_sampler;"
+                            )
+                        }
+                        Target::Minecraft(_) => format!("uniform sampler2D {name};")
+                    };
+                    out.push(&output);
+                }
+                layout if layout.starts_with("$layout(") && layout.ends_with(')') => {
+                    let (_, args_rp) = layout.split_once('(').unwrap();
+                    let (args, _) = args_rp.split_once(')').unwrap();
+                    if !target.layout_by_name() {
+                        out.push(&format!("layout({args})"))
+                    } else {
+                        while let Some(n) = tokens.peek() && n.as_str() == " " {
+                            let _ = tokens.next();
+                        }
+                    }
                 }
                 _ => match vars.get(tk) {
                     Some(repl) => out.push(&repl.replace("\\\r\n", " ").replace("\\\n", " ")),
