@@ -10,9 +10,9 @@ type Span = Range<usize>;
 type Result<T> = std::result::Result<T, ProcessError>;
 
 /// Evaluates the condition of an `#if`/`#elif` found at `source[range]`.
-pub(super) fn condition<'a>(
+pub(super) fn condition(
     regex: &Regex,
-    source: &'a str,
+    source: &str,
     vars: &HashMap<String, String>,
     range: Span,
 ) -> Result<bool> {
@@ -244,7 +244,7 @@ impl<'c, 'a> Evaluator<'c, 'a> {
                 out.extend(tokens.by_ref().take(3)); // `(NAME)` stays unexpanded
             } else if let Some(value) = self.vars.get(&token.text) {
                 self.expanding(&token, active, |active| {
-                    let inner = self.lex(&value, |_| token.span.clone());
+                    let inner = self.lex(value, |_| token.span.clone());
                     self.expand(inner, active, out)
                 })?;
             } else {
@@ -264,7 +264,7 @@ impl<'c, 'a> Evaluator<'c, 'a> {
                     return Err(self.error(name.span.clone(), message));
                 };
                 self.expanding(name, active, |active| {
-                    let tokens = self.lex(&value, |_| name.span.clone());
+                    let tokens = self.lex(value, |_| name.span.clone());
                     let expr = self.parse(tokens, name.span.clone())?;
                     self.eval(&expr, active)
                 })
